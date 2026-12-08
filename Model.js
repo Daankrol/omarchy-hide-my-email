@@ -40,7 +40,7 @@ function parseResult(text) {
   try { data = JSON.parse(raw) } catch (e) { return { state: "error", error: raw ? clip(raw, 200) : "no answer from hme" } }
   if (!data || typeof data !== "object") return { state: "error", error: "unexpected answer from hme" }
   var state = data.state === "ok" || data.state === "login" ? data.state : "error"
-  var result = { state: state, error: clip(data.error, 300), account: clip(data.account, 254) }
+  var result = { state: state, error: clip(data.error, 300), account: clip(data.account, 254), timeout: state === "error" && data.timeout === true }
   if (Array.isArray(data.aliases)) {
     result.aliases = []
     for (var i = 0; i < data.aliases.length && result.aliases.length < 2000; i++) {
@@ -49,7 +49,7 @@ function parseResult(text) {
     }
   } else result.aliases = []
   result.alias = data.alias ? cleanAlias(data.alias) : null
-  if (state === "ok" && data.alias && !result.alias) return { state: "error", error: "invalid address from hme", aliases: [], alias: null, account: "" }
+  if (state === "ok" && data.alias && !result.alias) return { state: "error", error: "invalid address from hme", aliases: [], alias: null, account: "", timeout: false }
   return result
 }
 

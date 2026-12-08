@@ -30,7 +30,7 @@ hme list [--all]
 hme deactivate ID | reactivate ID | delete ID
 ```
 
-All commands print JSON.
+All commands print JSON. Every command except `login` gives up after 45 seconds (`HME_DEADLINE`) and then prints `{"state": "error", "timeout": true, ...}` with exit status 4. The panel adds its own 90-second watchdog on top, and after a create that timed out it fetches the list again before it allows another create, so you can see whether iCloud made the address anyway.
 
 ## Install
 

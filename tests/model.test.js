@@ -61,4 +61,13 @@ test("filter ranks label prefix above contains above other fields", () => {
   assert.strictEqual(JSON.stringify(M.filterAliases(list, "net nl", 10).map(x => x.email)), JSON.stringify(["3@icloud.com"]))
 })
 
+test("a timeout answer is recognised, and only as an error", () => {
+  const r = M.parseResult('{"state":"error","timeout":true,"command":"new","error":"iCloud did not answer within 45 seconds"}')
+  assert.strictEqual(r.state, "error")
+  assert.strictEqual(r.timeout, true)
+  assert.strictEqual(M.parseResult('{"state":"ok","timeout":true,"aliases":[]}').timeout, false)
+  assert.strictEqual(M.parseResult('{"state":"error","timeout":"yes"}').timeout, false)
+  assert.ok(!M.parseResult("").timeout)
+})
+
 console.log(`${passed} tests passed`)

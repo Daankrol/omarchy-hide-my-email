@@ -16,6 +16,9 @@
 The Apple ID is kept in ~/.local/state/omarchy-hide-my-email/account, the
 password in the Secret Service keyring (secret-tool), and the iCloud session
 cookies next to the account file. Nothing else is stored.
+
+Every command except login stops after 45 seconds (HME_DEADLINE) and then
+prints {"state": "error", "timeout": true, ...} and exits with status 4.
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -38,6 +42,9 @@ SECRET_ATTRS = ["service", "omarchy-hide-my-email", "account"]
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}$")
 MAX_LABEL = 80
 MAX_NOTE = 400
+# Every command but `login` gives up after this many seconds, whatever iCloud
+# is doing, so the bar never waits on a request that will not come back.
+DEADLINE = int(os.environ.get("HME_DEADLINE", "45"))
 
 
 class NeedsLogin(Exception):
@@ -51,6 +58,25 @@ def out(obj) -> None:
 def fail(message: str, code: int = 1, state: str = "error") -> None:
     out({"state": state, "error": message})
     sys.exit(code)
+
+
+def arm_deadline(command: str) -> None:
+    """Exit with a timeout answer once DEADLINE has passed.
+
+    The answer is written from the signal handler and the process ends with
+    os._exit, so nothing pyicloud or requests is blocked in (a socket read,
+    a retry loop) can hold it up or swallow the exit.
+    """
+    def expire(_signum, _frame):
+        payload = {"state": "error", "timeout": True, "command": command,
+                   "error": f"iCloud did not answer within {DEADLINE} seconds"}
+        try:
+            sys.stdout.write(json.dumps(payload) + "\n")
+            sys.stdout.flush()
+        finally:
+            os._exit(4)
+    signal.signal(signal.SIGALRM, expire)
+    signal.alarm(max(1, DEADLINE))
 
 
 # ---- credentials ---------------------------------------------------------
@@ -256,6 +282,8 @@ def main() -> None:
         s.set_defaults(fn=cmd_simple(action))
 
     args = p.parse_args()
+    if args.cmd != "login":
+        arm_deadline(args.cmd)
     try:
         args.fn(args)
     except NeedsLogin as e:

@@ -8,7 +8,10 @@
   "loading": "Loading…",
   "creating": "Making an address…",
   "section.recent": "Recent",
-  "section.matches": { "one": "%1 match", "other": "%1 matches" },
+  "section.matches": {
+    "one": "%1 match",
+    "other": "%1 matches"
+  },
   "noMatches": "None of your addresses match.",
   "badge.new": "NEW",
   "copied": "Address copied",
@@ -16,5 +19,8 @@
   "createdCopied": "New address copied",
   "login.body": "Sign in to iCloud once to make Hide My Email addresses. It opens a terminal that asks for your Apple ID, password and a verification code; the password goes in your keyring.",
   "login.button": "Sign in to iCloud",
-  "error.generic": "Something went wrong talking to iCloud."
+  "error.generic": "Something went wrong talking to iCloud.",
+  "error.timeout": "iCloud did not answer in time. Try again in a moment.",
+  "notice.createTimeout": "iCloud did not answer in time, so the address may or may not have been made. Check the list below before trying again.",
+  "hint.checking": "Checking with iCloud whether the address was made…"
 }

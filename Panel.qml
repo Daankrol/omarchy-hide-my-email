@@ -45,6 +45,18 @@ Panel {
   // The address just made or copied, shown at the top until the next one.
   property var lastAlias: null
   property bool lastWasNew: false
+  // A create that timed out may still have made an address. Until the list
+  // has been fetched again, no new create starts, so a retry can't make a
+  // second one by accident, and the notice asks to look at the list first.
+  property bool createUncertain: false
+  property string notice: ""
+  // Set when a watchdog has stopped a call, so its partial output is ignored.
+  property bool listAbandoned: false
+  property bool createAbandoned: false
+  property bool recheckPending: false
+  // Second line of defence behind bin/hme's own 45 s deadline: the first run
+  // also installs pyicloud through uv, which counts against this one.
+  readonly property int watchdogMs: 90000
 
   readonly property var matches: Model.filterAliases(aliases, query, 7)
   readonly property bool busy: loading || creating
@@ -57,21 +69,25 @@ Panel {
     root.query = ""
     root.selectedIndex = -1
     if (field) field.text = ""
+    if (!root.createUncertain) root.notice = ""
     root.refresh()
   }
   function toggle() { root.opened ? root.close() : root.open() }
 
   function refresh() {
     if (listProc.running) return
+    root.listAbandoned = false
     root.loading = true
     listProc.running = true
   }
 
   function create(label) {
-    if (createProc.running) return
+    if (createProc.running || root.createUncertain) return
     var clean = Model.cleanLabel(label)
+    root.createAbandoned = false
     root.creating = true
     root.errorText = ""
+    root.notice = ""
     createProc.command = [root.hmeBin, "new", clean || strings.t("defaultLabel"), "--copy"]
     createProc.running = true
   }
@@ -109,8 +125,34 @@ Panel {
     root.selectedIndex = next < -1 ? n - 1 : (next >= n ? -1 : next)
   }
 
+  // The list is fetched again before another create is allowed; the
+  // uncertainty ends when that fetch ends, whichever way it goes.
+  function createTimedOut() {
+    root.creating = false
+    root.createUncertain = true
+    root.notice = strings.t("notice.createTimeout")
+    // A fetch already under way may have started before the create reached
+    // iCloud, so it can't settle the question: fetch once more after it.
+    if (listProc.running) root.recheckPending = true
+    else root.refresh()
+  }
+
+  function listFinished() {
+    root.loading = false
+    if (root.recheckPending) {
+      root.recheckPending = false
+      Qt.callLater(root.refresh)
+      return
+    }
+    root.createUncertain = false
+  }
+
   function handleResult(text, onOk) {
     var parsed = Model.parseResult(text)
+    if (parsed.timeout) {
+      root.errorText = strings.t("error.timeout")
+      return parsed
+    }
     if (parsed.state === "login") {
       root.status = "login"
       root.errorText = ""
@@ -122,6 +164,7 @@ Panel {
       if (root.status === "unknown") root.status = "error"
       root.errorText = parsed.error || strings.t("error.generic")
     }
+    return parsed
   }
 
   Process {
@@ -129,29 +172,66 @@ Panel {
     command: [root.hmeBin, "list"]
     stdout: StdioCollector {
       waitForEnd: true
-      onStreamFinished: root.handleResult(text, function(parsed) {
-        root.account = parsed.account
-        root.aliases = parsed.aliases
-      })
+      onStreamFinished: {
+        if (root.listAbandoned) return
+        root.handleResult(text, function(parsed) {
+          root.account = parsed.account
+          root.aliases = parsed.aliases
+        })
+      }
     }
-    onExited: root.loading = false
+    onExited: if (!root.listAbandoned) root.listFinished()
+  }
+
+  Timer {
+    id: listWatchdog
+    interval: root.watchdogMs
+    running: listProc.running
+    onTriggered: {
+      root.listAbandoned = true
+      listProc.running = false
+      root.errorText = strings.t("error.timeout")
+      root.listFinished()
+    }
+  }
+
+  // Whatever happens to the fetches, the panel never stays locked.
+  Timer {
+    interval: root.watchdogMs * 2
+    running: root.createUncertain
+    onTriggered: { root.recheckPending = false; root.createUncertain = false }
   }
 
   Process {
     id: createProc
     stdout: StdioCollector {
       waitForEnd: true
-      onStreamFinished: root.handleResult(text, function(parsed) {
-        if (!parsed.alias) return
-        root.lastAlias = parsed.alias
-        root.lastWasNew = true
-        root.aliases = [parsed.alias].concat(root.aliases)
-        root.query = ""
-        if (field) field.text = ""
-        root.notify(strings.t(parsed.alias.copied ? "createdCopied" : "created"), parsed.alias.email)
-      })
+      onStreamFinished: {
+        if (root.createAbandoned) return
+        var parsed = root.handleResult(text, function(parsed) {
+          if (!parsed.alias) return
+          root.lastAlias = parsed.alias
+          root.lastWasNew = true
+          root.aliases = [parsed.alias].concat(root.aliases)
+          root.query = ""
+          if (field) field.text = ""
+          root.notify(strings.t(parsed.alias.copied ? "createdCopied" : "created"), parsed.alias.email)
+        })
+        if (parsed.timeout) root.createTimedOut()
+      }
     }
-    onExited: root.creating = false
+    onExited: if (!root.createAbandoned) root.creating = false
+  }
+
+  Timer {
+    id: createWatchdog
+    interval: root.watchdogMs
+    running: createProc.running
+    onTriggered: {
+      root.createAbandoned = true
+      createProc.running = false
+      root.createTimedOut()
+    }
   }
 
   // After the sign-in terminal opens, look every few seconds whether it
@@ -177,7 +257,7 @@ Panel {
     function toggle(): void { root.toggle() }
     function create(label: string): void { root.create(label) }
     function state(): string {
-      return JSON.stringify({ opened: root.opened, status: root.status, aliases: root.aliases.length, error: root.errorText })
+      return JSON.stringify({ opened: root.opened, status: root.status, aliases: root.aliases.length, loading: root.loading, creating: root.creating, uncertain: root.createUncertain, notice: root.notice !== "", error: root.errorText })
     }
   }
 
@@ -268,7 +348,7 @@ Panel {
         id: field
         visible: root.status !== "login"
         width: parent.width
-        enabled: !root.creating
+        enabled: !root.creating && !root.createUncertain
         placeholderText: strings.t("placeholder")
         onTextChanged: { root.query = text; root.selectedIndex = -1 }
         Keys.onUpPressed: root.moveSelection(-1)
@@ -284,7 +364,9 @@ Panel {
         width: parent.width
         wrapMode: Text.Wrap
         textFormat: Text.PlainText
-        text: root.selectedIndex >= 0
+        text: root.createUncertain
+          ? strings.t("hint.checking")
+          : root.selectedIndex >= 0
           ? strings.t("hint.copy")
           : strings.t("hint.create").arg(Model.cleanLabel(root.query) || strings.t("defaultLabel"))
         color: Qt.darker(Commons.Color.popups.text, 1.5)
@@ -293,7 +375,18 @@ Panel {
       }
 
       Text {
-        visible: root.errorText !== ""
+        visible: root.notice !== ""
+        width: parent.width
+        wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+        text: root.notice
+        color: Commons.Color.popups.text
+        font.family: Style.font.family
+        font.pixelSize: Style.font.caption
+      }
+
+      Text {
+        visible: root.errorText !== "" && root.notice === ""
         width: parent.width
         wrapMode: Text.Wrap
         textFormat: Text.PlainText

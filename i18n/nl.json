@@ -7,7 +7,10 @@
   "loading": "Laden…",
   "creating": "Adres aanmaken…",
   "section.recent": "Recent",
-  "section.matches": { "one": "%1 resultaat", "other": "%1 resultaten" },
+  "section.matches": {
+    "one": "%1 resultaat",
+    "other": "%1 resultaten"
+  },
   "noMatches": "Geen van je adressen past hierbij.",
   "badge.new": "NIEUW",
   "copied": "Adres gekopieerd",
@@ -15,5 +18,8 @@
   "createdCopied": "Nieuw adres gekopieerd",
   "login.body": "Log één keer in bij iCloud om Hide My Email-adressen te maken. Er opent een terminal die om je Apple ID, wachtwoord en een verificatiecode vraagt; het wachtwoord gaat in je sleutelbos.",
   "login.button": "Inloggen bij iCloud",
-  "error.generic": "Er ging iets mis met iCloud."
+  "error.generic": "Er ging iets mis met iCloud.",
+  "error.timeout": "iCloud antwoordde niet op tijd. Probeer het zo nog eens.",
+  "notice.createTimeout": "iCloud antwoordde niet op tijd, dus het adres is misschien wel of niet aangemaakt. Kijk in de lijst hieronder voordat je het opnieuw probeert.",
+  "hint.checking": "Bij iCloud nagaan of het adres is aangemaakt…"
 }
