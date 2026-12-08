@@ -1,0 +1,19 @@
+{
+  "tooltip": "Hide My Email: klik om te zoeken of aan te maken, rechtsklik voor een nieuw adres",
+  "tooltip.login": "Hide My Email: log in bij iCloud",
+  "placeholder": "Waarvoor is het? (bijv. een website)",
+  "hint.create": "Enter maakt een nieuw adres voor ‘%1’ en kopieert het",
+  "hint.copy": "Enter kopieert dit adres",
+  "loading": "Laden…",
+  "creating": "Adres aanmaken…",
+  "section.recent": "Recent",
+  "section.matches": { "one": "%1 resultaat", "other": "%1 resultaten" },
+  "noMatches": "Geen van je adressen past hierbij.",
+  "badge.new": "NIEUW",
+  "copied": "Adres gekopieerd",
+  "created": "Nieuw adres aangemaakt",
+  "createdCopied": "Nieuw adres gekopieerd",
+  "login.body": "Log één keer in bij iCloud om Hide My Email-adressen te maken. Er opent een terminal die om je Apple ID, wachtwoord en een verificatiecode vraagt; het wachtwoord gaat in je sleutelbos.",
+  "login.button": "Inloggen bij iCloud",
+  "error.generic": "Er ging iets mis met iCloud."
+}

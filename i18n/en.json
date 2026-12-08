@@ -1,0 +1,20 @@
+{
+  "tooltip": "Hide My Email: click to search or make one, right-click for a new address",
+  "tooltip.login": "Hide My Email: sign in to iCloud",
+  "defaultLabel": "Omarchy",
+  "placeholder": "What is it for? (e.g. a website)",
+  "hint.create": "Enter makes a new address for “%1” and copies it",
+  "hint.copy": "Enter copies this address",
+  "loading": "Loading…",
+  "creating": "Making an address…",
+  "section.recent": "Recent",
+  "section.matches": { "one": "%1 match", "other": "%1 matches" },
+  "noMatches": "None of your addresses match.",
+  "badge.new": "NEW",
+  "copied": "Address copied",
+  "created": "New address made",
+  "createdCopied": "New address copied",
+  "login.body": "Sign in to iCloud once to make Hide My Email addresses. It opens a terminal that asks for your Apple ID, password and a verification code; the password goes in your keyring.",
+  "login.button": "Sign in to iCloud",
+  "error.generic": "Something went wrong talking to iCloud."
+}

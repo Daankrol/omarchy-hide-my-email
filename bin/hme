@@ -1,0 +1,272 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pyicloud>=2.0"]
+# ///
+"""hme: iCloud Hide My Email addresses from the command line.
+
+    hme login                 sign in to iCloud (interactive, asks for 2FA once)
+    hme logout                forget the session and the stored password
+    hme status                {"state": "ok" | "login" | "error", ...}
+    hme new [LABEL] [--note N] [--copy]
+                              make a new address and print it as JSON
+    hme list [--all]          addresses, newest first, as JSON
+    hme deactivate ID | reactivate ID | delete ID
+
+The Apple ID is kept in ~/.local/state/omarchy-hide-my-email/account, the
+password in the Secret Service keyring (secret-tool), and the iCloud session
+cookies next to the account file. Nothing else is stored.
+"""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+STATE_DIR = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "omarchy-hide-my-email"
+ACCOUNT_FILE = STATE_DIR / "account"
+COOKIE_DIR = STATE_DIR / "session"
+SECRET_ATTRS = ["service", "omarchy-hide-my-email", "account"]
+
+EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}$")
+MAX_LABEL = 80
+MAX_NOTE = 400
+
+
+class NeedsLogin(Exception):
+    pass
+
+
+def out(obj) -> None:
+    print(json.dumps(obj, ensure_ascii=False))
+
+
+def fail(message: str, code: int = 1, state: str = "error") -> None:
+    out({"state": state, "error": message})
+    sys.exit(code)
+
+
+# ---- credentials ---------------------------------------------------------
+
+def read_account() -> str | None:
+    try:
+        value = ACCOUNT_FILE.read_text().strip()
+    except FileNotFoundError:
+        return None
+    return value or None
+
+
+def secret_lookup(apple_id: str) -> str | None:
+    if not shutil.which("secret-tool"):
+        return None
+    try:
+        res = subprocess.run(["secret-tool", "lookup", *SECRET_ATTRS, apple_id],
+                             capture_output=True, text=True, timeout=10)
+    except subprocess.TimeoutExpired:
+        return None
+    return res.stdout if res.returncode == 0 and res.stdout else None
+
+
+def secret_store(apple_id: str, password: str) -> bool:
+    if not shutil.which("secret-tool"):
+        return False
+    res = subprocess.run(["secret-tool", "store", "--label", f"iCloud Hide My Email ({apple_id})",
+                          *SECRET_ATTRS, apple_id], input=password, text=True, capture_output=True)
+    return res.returncode == 0
+
+
+def secret_clear(apple_id: str) -> None:
+    if shutil.which("secret-tool"):
+        subprocess.run(["secret-tool", "clear", *SECRET_ATTRS, apple_id], capture_output=True)
+
+
+# ---- iCloud --------------------------------------------------------------
+
+def connect():
+    """A signed-in PyiCloudService, or NeedsLogin when that needs a person."""
+    import logging
+    logging.disable(logging.CRITICAL)
+    from pyicloud import PyiCloudService
+    from pyicloud.exceptions import PyiCloudFailedLoginException
+
+    apple_id = read_account()
+    if not apple_id:
+        raise NeedsLogin("not signed in")
+    password = secret_lookup(apple_id)
+    try:
+        api = PyiCloudService(apple_id, password, cookie_directory=str(COOKIE_DIR))
+    except PyiCloudFailedLoginException as e:
+        raise NeedsLogin(f"sign-in failed: {e}") from e
+    if api.requires_2fa or api.requires_2sa:
+        raise NeedsLogin("two-factor authentication needed")
+    return api
+
+
+def alias_view(item: dict) -> dict | None:
+    email = str(item.get("hme") or "")
+    if not EMAIL_RE.match(email):
+        return None
+    return {
+        "id": str(item.get("anonymousId") or "")[:128],
+        "email": email,
+        "label": str(item.get("label") or "")[:MAX_LABEL],
+        "note": str(item.get("note") or "")[:MAX_NOTE],
+        "active": bool(item.get("isActive", True)),
+        "created": int(item.get("createTimestamp") or 0),
+        "forwardTo": str(item.get("forwardToEmail") or "")[:254],
+    }
+
+
+def copy_to_clipboard(text: str) -> bool:
+    if not shutil.which("wl-copy"):
+        return False
+    return subprocess.run(["wl-copy", "--", text]).returncode == 0
+
+
+# ---- commands ------------------------------------------------------------
+
+def cmd_login(args) -> None:
+    from pyicloud import PyiCloudService
+    from pyicloud.exceptions import PyiCloudFailedLoginException
+
+    print("Sign in to iCloud for Hide My Email.\n")
+    apple_id = (args.apple_id or input(f"Apple ID [{read_account() or ''}]: ").strip() or read_account() or "").strip()
+    if not apple_id:
+        print("No Apple ID given.")
+        sys.exit(1)
+    password = getpass.getpass("Password: ")
+
+    STATE_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        api = PyiCloudService(apple_id, password, cookie_directory=str(COOKIE_DIR))
+    except PyiCloudFailedLoginException as e:
+        print(f"\nSign-in failed: {e}")
+        sys.exit(1)
+
+    if api.requires_2fa:
+        print("\nApple sent a code to your trusted devices.")
+        for _ in range(3):
+            code = input("Verification code: ").strip().replace(" ", "")
+            if api.validate_2fa_code(code):
+                break
+            print("That code was not accepted, try again.")
+        else:
+            print("Giving up.")
+            sys.exit(1)
+        if not api.is_trusted_session:
+            api.trust_session()
+    elif api.requires_2sa:
+        print("This account uses the old two-step verification, which is not supported.")
+        sys.exit(1)
+
+    ACCOUNT_FILE.write_text(apple_id + "\n")
+    os.chmod(ACCOUNT_FILE, 0o600)
+    if not secret_store(apple_id, password):
+        print("\nWarning: could not store the password in the keyring; you will need to sign in again when the session expires.")
+
+    try:
+        count = len(api.hidemyemail)
+        print(f"\nSigned in as {apple_id}. {count} Hide My Email addresses found.")
+    except Exception as e:  # noqa: BLE001
+        print(f"\nSigned in as {apple_id}, but Hide My Email did not answer: {e}")
+        print("Hide My Email needs an iCloud+ subscription.")
+    if not args.no_wait:
+        input("\nPress Enter to close.")
+
+
+def cmd_logout(_args) -> None:
+    apple_id = read_account()
+    if apple_id:
+        secret_clear(apple_id)
+    shutil.rmtree(COOKIE_DIR, ignore_errors=True)
+    ACCOUNT_FILE.unlink(missing_ok=True)
+    out({"state": "login"})
+
+
+def cmd_status(_args) -> None:
+    try:
+        connect()
+    except NeedsLogin as e:
+        out({"state": "login", "account": read_account() or "", "reason": str(e)})
+        return
+    out({"state": "ok", "account": read_account() or ""})
+
+
+def cmd_new(args) -> None:
+    label = " ".join(args.label).strip()[:MAX_LABEL] or "Omarchy"
+    note = (args.note or "").strip()[:MAX_NOTE]
+    api = connect()
+    hme = api.hidemyemail
+    email = hme.generate()
+    if not email or not EMAIL_RE.match(email):
+        fail("iCloud did not generate an address (is Hide My Email part of your iCloud+ plan?)")
+    result = hme.reserve(email, label, note)
+    item = alias_view(result.get("hme") or {}) if isinstance(result, dict) else None
+    if not item:
+        fail("iCloud did not reserve the address (the hourly limit may have been reached)")
+    item["copied"] = bool(args.copy and copy_to_clipboard(item["email"]))
+    out({"state": "ok", "alias": item})
+
+
+def cmd_list(args) -> None:
+    api = connect()
+    items = [v for v in (alias_view(x) for x in api.hidemyemail) if v]
+    if not args.all:
+        items = [v for v in items if v["active"]]
+    items.sort(key=lambda v: v["created"], reverse=True)
+    out({"state": "ok", "account": read_account() or "", "aliases": items[:2000]})
+
+
+def cmd_simple(action):
+    def run(args) -> None:
+        api = connect()
+        result = getattr(api.hidemyemail, action)(args.id)
+        out({"state": "ok", "result": result if isinstance(result, dict) else {}})
+    return run
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(prog="hme", description="iCloud Hide My Email")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("login")
+    s.add_argument("apple_id", nargs="?")
+    s.add_argument("--no-wait", action="store_true", help="don't wait for Enter at the end")
+    s.set_defaults(fn=cmd_login)
+    sub.add_parser("logout").set_defaults(fn=cmd_logout)
+    sub.add_parser("status").set_defaults(fn=cmd_status)
+    s = sub.add_parser("new")
+    s.add_argument("label", nargs="*")
+    s.add_argument("--note")
+    s.add_argument("--copy", action="store_true")
+    s.set_defaults(fn=cmd_new)
+    s = sub.add_parser("list")
+    s.add_argument("--all", action="store_true", help="include deactivated addresses")
+    s.set_defaults(fn=cmd_list)
+    for action in ("deactivate", "reactivate", "delete"):
+        s = sub.add_parser(action)
+        s.add_argument("id")
+        s.set_defaults(fn=cmd_simple(action))
+
+    args = p.parse_args()
+    try:
+        args.fn(args)
+    except NeedsLogin as e:
+        fail(str(e), code=3, state="login")
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except Exception as e:  # noqa: BLE001
+        if args.cmd == "login":
+            raise
+        fail(f"{type(e).__name__}: {e}"[:300])
+
+
+if __name__ == "__main__":
+    main()

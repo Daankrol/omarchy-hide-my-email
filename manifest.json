@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "daankrol.hidemyemail",
+  "name": "Hide My Email",
+  "version": "0.1.0",
+  "author": "daankrol",
+  "license": "MIT",
+  "description": "Make iCloud Hide My Email addresses from the Omarchy bar: type what it's for, press Enter, and the new address is on your clipboard.",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "Panel.qml" },
+  "barWidget": {
+    "displayName": "Hide My Email",
+    "description": "New iCloud Hide My Email addresses in two keystrokes, and quick search and copy of the ones you have.",
+    "category": "Tools",
+    "aliases": ["icloud", "apple", "private relay", "alias", "email", "privacy"],
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
