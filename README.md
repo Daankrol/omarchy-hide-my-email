@@ -2,11 +2,12 @@
 
 Make iCloud **Hide My Email** addresses from the Omarchy bar.
 
+![The Hide My Email panel](preview.png)
+
 - **Left click** (or `omarchy-shell shell toggle daankrol.hidemyemail`): a panel. Type what the address is for and press **Enter**: a new address is made with that label and copied to the clipboard. The same text searches your existing addresses; **Up/Down + Enter** or a click copies one of those.
 - **Right click**: make a new address labelled "Omarchy" straight away and copy it.
 - `omarchy-shell daankrol.hidemyemail create "label"`: the same from a keybinding or script.
 
-Needs iCloud+ (Hide My Email is part of it), [`uv`](https://docs.astral.sh/uv/), `wl-copy` and `secret-tool`.
 
 ## Signing in
 
@@ -34,8 +35,29 @@ All commands print JSON.
 ## Install
 
 ```
-ln -s "$PWD" ~/.config/omarchy/plugins/daankrol.hidemyemail
-omarchy bar put daankrol.hidemyemail --section right
+omarchy plugin add https://github.com/Daankrol/omarchy-hide-my-email.git --enable
 ```
 
-Tests: `node tests/model.test.js`.
+Then click the icon in the bar and sign in.
+
+Dependencies: an iCloud+ subscription, [`uv`](https://docs.astral.sh/uv/) (installs `pyicloud` for the script on first run), `wl-copy` (wl-clipboard) and `secret-tool` (libsecret) with a running keyring such as gnome-keyring. All but iCloud+ ship with Omarchy.
+
+## Remove
+
+```
+~/.config/omarchy/plugins/daankrol.hidemyemail/bin/hme logout   # forget session and password
+omarchy plugin remove daankrol.hidemyemail
+```
+
+## Development
+
+```
+git clone https://github.com/Daankrol/omarchy-hide-my-email.git
+ln -s "$PWD/omarchy-hide-my-email" ~/.config/omarchy/plugins/daankrol.hidemyemail
+omarchy bar put daankrol.hidemyemail --section right
+node omarchy-hide-my-email/tests/model.test.js
+```
+
+## License
+
+MIT
