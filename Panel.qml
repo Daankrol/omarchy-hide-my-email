@@ -49,6 +49,9 @@ Panel {
   readonly property var matches: Model.filterAliases(aliases, query, 7)
   readonly property bool busy: loading || creating
 
+  // One look at startup, so the icon shows whether a sign-in is needed.
+  Component.onCompleted: refresh()
+
   function open() {
     root.controller.show()
     root.query = ""
