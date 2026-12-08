@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --quiet --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pyicloud>=2.0"]
+# dependencies = ["pyicloud==2026.11.2"]
 # ///
 """hme: iCloud Hide My Email addresses from the command line.
 
